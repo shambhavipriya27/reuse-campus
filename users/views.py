@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 from .forms import RegisterForm, LoginForm, ProfileEditForm
 from .models import User
 from items.models import Item
+from django.contrib.auth.forms import PasswordResetForm
 
 import os
 from brevo import Brevo
@@ -22,23 +23,53 @@ from brevo.transactional_emails import (
     SendTransacEmailRequestToItem,
 )
 
+class BrevoPasswordResetForm(PasswordResetForm):
+    def send_mail(
+        self,
+        subject_template_name,
+        email_template_name,
+        context,
+        from_email,
+        to_email,
+        html_email_template_name=None,
+    ):
+        subject = render_to_string(subject_template_name, context)
+        subject = "".join(subject.splitlines()).strip()
+        text_content = render_to_string(email_template_name, context)
+        html_content = (
+            render_to_string(html_email_template_name, context)
+            if html_email_template_name
+            else f"<p>{text_content.replace(chr(10), '<br>')}</p>"
+        )
+        full_name = ""
+        user = context.get("user")
+        if user is not None:
+            full_name = user.get_full_name() or getattr(user, "username", "")
+        send_verification_via_brevo(
+            to_email=to_email,
+            to_name=full_name,
+            subject=subject,
+            html_content=html_content,
+            text_content=text_content,
+        )
+
 
 class CampusPasswordResetView(PasswordResetView):
+    form_class = BrevoPasswordResetForm
     template_name = 'users/password_reset_form.html'
     email_template_name = 'users/password_reset_email.html'
     subject_template_name = 'users/password_reset_subject.txt'
     success_url = reverse_lazy('password_reset_done')
 
     def email_backend_available(self):
+        if os.environ.get("BREVO_API_KEY") and os.environ.get("DEFAULT_FROM_EMAIL"):
+            return True
         backend = settings.EMAIL_BACKEND
         if backend.endswith(('console.EmailBackend', 'locmem.EmailBackend')):
             return True
         if backend != 'django.core.mail.backends.smtp.EmailBackend':
             return True
-        return bool(
-            settings.EMAIL_HOST
-            and settings.EMAIL_FROM_ADDRESS_CONFIGURED
-        )
+        return bool(settings.EMAIL_HOST and settings.EMAIL_FROM_ADDRESS_CONFIGURED)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
