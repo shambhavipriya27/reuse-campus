@@ -48,6 +48,9 @@ if render_host:
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+
 
 INSTALLED_APPS = [
     'django.contrib.admin',
