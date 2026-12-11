@@ -15,6 +15,13 @@ from .forms import RegisterForm, LoginForm, ProfileEditForm
 from .models import User
 from items.models import Item
 
+import os
+from brevo import Brevo
+from brevo.transactional_emails import (
+    SendTransacEmailRequestSender,
+    SendTransacEmailRequestToItem,
+)
+
 
 class CampusPasswordResetView(PasswordResetView):
     template_name = 'users/password_reset_form.html'
@@ -52,23 +59,52 @@ class CampusPasswordResetView(PasswordResetView):
             )
         return super().form_valid(form)
 
+def send_verification_via_brevo(
+    to_email: str,
+    to_name: str,
+    subject: str,
+    html_content: str,
+    text_content: str = "",
+) -> None:
+    api_key = os.environ.get("BREVO_API_KEY")
+    sender_email = os.environ.get("DEFAULT_FROM_EMAIL")
+    if not api_key or not sender_email:
+        raise RuntimeError("BREVO_API_KEY and DEFAULT_FROM_EMAIL must be configured")
+
+    client = Brevo(api_key=api_key, timeout=20.0)
+    client.transactional_emails.send_transac_email(
+        subject=subject,
+        html_content=html_content,
+        text_content=text_content or None,
+        sender=SendTransacEmailRequestSender(
+            name="ReUse Campus",
+            email=sender_email,
+        ),
+        to=[
+            SendTransacEmailRequestToItem(
+                email=to_email,
+                name=to_name or None,
+            )
+        ],
+    )
 
 def _send_verification_email(request, user):
     uid = urlsafe_base64_encode(force_bytes(user.pk))
     token = default_token_generator.make_token(user)
     verify_url = request.build_absolute_uri(
-        reverse('verify_email', args=[uid, token])
+        reverse("verify_email", args=[uid, token])
     )
-    body = render_to_string('users/verify_email_body.txt', {
-        'user': user,
-        'verify_url': verify_url,
-    })
-    send_mail(
-        subject='Verify your ReUse Campus email',
-        message=body,
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
-        fail_silently=False,
+    body = render_to_string(
+        "users/verify_email_body.txt",
+        {"user": user, "verify_url": verify_url},
+    )
+    full_name = user.get_full_name() or user.username
+    send_verification_via_brevo(
+        to_email=user.email,
+        to_name=full_name,
+        subject="Verify your ReUse Campus email",
+        html_content=f"<p>{body.replace(chr(10), '<br>')}</p>",
+        text_content=body,
     )
 
 
